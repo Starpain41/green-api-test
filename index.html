@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GREEN-API Test</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    background: #f4f6f5;
+    color: #1d2b25;
+  }
+  .page {
+    max-width: 1000px;
+    margin: 0 auto;
+    padding: 40px 20px 60px;
+    display: flex;
+    gap: 32px;
+    align-items: stretch;
+  }
+  .left { flex: 0 0 340px; display: flex; flex-direction: column; gap: 10px; }
+  .right { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  input, textarea, button {
+    width: 100%;
+    font: inherit;
+    font-size: 15px;
+    padding: 10px 12px;
+    border: 1px solid #b9c4be;
+    border-radius: 6px;
+    background: #fff;
+  }
+  input:focus, textarea:focus { outline: 2px solid #2e9e5b55; border-color: #2e9e5b; }
+  textarea { resize: vertical; min-height: 90px; }
+  button {
+    cursor: pointer;
+    background: #fff;
+    font-weight: 600;
+    transition: background .15s, color .15s;
+  }
+  button:hover:not(:disabled) { background: #2e9e5b; color: #fff; border-color: #2e9e5b; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .gap { height: 14px; }
+  label.title { font-style: italic; font-size: 16px; margin-bottom: 8px; }
+  #response {
+    flex: 1;
+    min-height: 460px;
+    resize: none;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 14px;
+    background: #fff;
+    white-space: pre;
+    overflow: auto;
+  }
+  footer { text-align: right; max-width: 1000px; margin: 0 auto; padding: 0 20px; color: #1b7a43; font-weight: 700; font-size: 13px; }
+  @media (max-width: 760px) {
+    .page { flex-direction: column; }
+    .left { flex: none; }
+    #response { min-height: 300px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="left">
+    <input id="idInstance" type="text" placeholder="idInstance" autocomplete="off">
+    <input id="apiTokenInstance" type="password" placeholder="ApiTokenInstance" autocomplete="off">
+
+    <div class="gap"></div>
+    <button id="btnGetSettings">getSettings</button>
+    <button id="btnGetState">getStateInstance</button>
+
+    <div class="gap"></div>
+    <input id="msgPhone" type="text" placeholder="77771234567" inputmode="numeric">
+    <textarea id="msgText" placeholder="Hello World!"></textarea>
+    <button id="btnSendMessage">sendMessage</button>
+
+    <div class="gap"></div>
+    <input id="filePhone" type="text" placeholder="77771234567" inputmode="numeric">
+    <input id="fileUrl" type="text" placeholder="https://my.site.com/img/horse.png">
+    <button id="btnSendFile">sendFileByUrl</button>
+  </div>
+
+  <div class="right">
+    <label class="title" for="response">Ответ:</label>
+    <textarea id="response" readonly></textarea>
+  </div>
+</div>
+<footer>GREEN API © 2025</footer>
+
+<script>
+(function () {
+  // Адрес API: у каждого инстанса свой хост по первым 4 цифрам idInstance
+  // (например, 7201.api.green-api.com). Если он недоступен, пробуем общий.
+  function apiHosts(id) {
+    const hosts = [];
+    if (/^\d{4}/.test(id)) hosts.push(`https://${id.slice(0, 4)}.api.green-api.com`);
+    hosts.push("https://api.green-api.com");
+    return hosts;
+  }
+  const $ = (id) => document.getElementById(id);
+  const out = $("response");
+  const buttons = document.querySelectorAll("button");
+
+  function show(data) {
+    out.value = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+  }
+
+  function creds() {
+    const id = $("idInstance").value.trim();
+    const token = $("apiTokenInstance").value.trim();
+    if (!id || !token) {
+      show({ error: "Введите idInstance и ApiTokenInstance" });
+      return null;
+    }
+    return { id, token };
+  }
+
+  function chatId(raw) {
+    const digits = raw.replace(/\D/g, "");
+    return digits ? digits + "@c.us" : null;
+  }
+
+  async function call(method, httpMethod, body) {
+    const c = creds();
+    if (!c) return;
+    const path = `/waInstance${encodeURIComponent(c.id)}/${method}/${encodeURIComponent(c.token)}`;
+    buttons.forEach((b) => (b.disabled = true));
+    show("Загрузка...");
+    try {
+      let res;
+      const hosts = apiHosts(c.id);
+      for (let i = 0; i < hosts.length; i++) {
+        try {
+          res = await fetch(hosts[i] + path, {
+            method: httpMethod,
+            headers: body ? { "Content-Type": "application/json" } : undefined,
+            body: body ? JSON.stringify(body) : undefined,
+          });
+          break;
+        } catch (netErr) {
+          if (i === hosts.length - 1) throw netErr;
+        }
+      }
+      const text = await res.text();
+      let parsed;
+      try { parsed = JSON.parse(text); } catch (e) { parsed = text; }
+      show(res.ok ? parsed : { httpStatus: res.status, response: parsed });
+    } catch (err) {
+      show({ error: String(err.message || err) });
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  $("btnGetSettings").addEventListener("click", () => call("getSettings", "GET"));
+  $("btnGetState").addEventListener("click", () => call("getStateInstance", "GET"));
+
+  $("btnSendMessage").addEventListener("click", () => {
+    const chat = chatId($("msgPhone").value);
+    const message = $("msgText").value;
+    if (!chat) return show({ error: "Введите номер телефона получателя" });
+    if (!message.trim()) return show({ error: "Введите текст сообщения" });
+    call("sendMessage", "POST", { chatId: chat, message });
+  });
+
+  $("btnSendFile").addEventListener("click", () => {
+    const chat = chatId($("filePhone").value);
+    const urlFile = $("fileUrl").value.trim();
+    if (!chat) return show({ error: "Введите номер телефона получателя" });
+    if (!/^https?:\/\//i.test(urlFile)) return show({ error: "Введите корректную ссылку на файл (http/https)" });
+    let fileName = "file";
+    try {
+      fileName = decodeURIComponent(new URL(urlFile).pathname.split("/").filter(Boolean).pop() || "file");
+    } catch (e) {}
+    call("sendFileByUrl", "POST", { chatId: chat, urlFile, fileName });
+  });
+})();
+</script>
+</body>
+</html>
